@@ -156,6 +156,7 @@ class MainActivity : Activity() {
     private var latestDemo = NavigationSnapshot(isDemoReplay = true)
     private lateinit var demoController: DemoController
     private val uiHandler = Handler(Looper.getMainLooper())
+    private var updateGate: UpdateGate? = null
     private var publicReplayIndex = PublicBenchmarkFixture.replay.intelligentIdr.size
     private var publicReplayRunning = false
     private var publicReplayHasCompleted = false
@@ -221,6 +222,7 @@ class MainActivity : Activity() {
         }
         setContentView(buildUi(savedInstanceState))
         if (savedInstanceState == null) window.decorView.post { HolidayMoment.showIfChristmas(this) }
+        updateGate = UpdateGate(this).also { it.check() }
         productSettingsRepository.load { loaded -> runOnUiThread {
             productSettings = loaded
             if (::liveTrajectory.isInitialized) {
@@ -260,7 +262,7 @@ class MainActivity : Activity() {
         if (bound) unbindService(connection); bound = false; service = null; super.onStop()
     }
 
-    override fun onDestroy() { demoController.close(); turnByTurnNavigation.onDestroy(); liveTrajectory.onDestroy(); super.onDestroy() }
+    override fun onDestroy() { updateGate?.close(); demoController.close(); turnByTurnNavigation.onDestroy(); liveTrajectory.onDestroy(); super.onDestroy() }
 
     override fun onLowMemory() { super.onLowMemory(); liveTrajectory.onLowMemory(); turnByTurnNavigation.onLowMemory() }
 

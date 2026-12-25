@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://navghost-idr.vercel.app/"><img alt="Explore NavGhost" src="https://img.shields.io/badge/EXPLORE-NAVGHOST-37E6E6?style=for-the-badge&labelColor=06151F" /></a>
-  <a href="https://navghost-idr.vercel.app/downloads/NavGhost-Android-v2.4.3.apk"><img alt="Download Android APK" src="https://img.shields.io/badge/DOWNLOAD-ANDROID_APK-7C5CFC?style=for-the-badge&logo=android&logoColor=white&labelColor=06151F" /></a>
+  <a href="https://navghost-idr.vercel.app/downloads/NavGhost-Android-v2.4.4.apk"><img alt="Download Android APK" src="https://img.shields.io/badge/DOWNLOAD-ANDROID_APK-7C5CFC?style=for-the-badge&logo=android&logoColor=white&labelColor=06151F" /></a>
   <a href="https://youtube.com/shorts/dDlNKvobRqo?si=_gFi8ewl1akC1nOQ"><img alt="Watch demo" src="https://img.shields.io/badge/WATCH-DEMO-FF3D71?style=for-the-badge&logo=youtube&logoColor=white&labelColor=06151F" /></a>
 </p>
 
@@ -16,7 +16,7 @@
   <img alt="Estimator" src="https://img.shields.io/badge/Estimator-6_state_EKF-22D3EE?style=flat-square" />
   <img alt="ML" src="https://img.shields.io/badge/ML-OOD_gated_GRU-C084FC?style=flat-square" />
   <img alt="Cloud inference" src="https://img.shields.io/badge/Cloud_inference-None-14B8A6?style=flat-square" />
-  <img alt="Android tests" src="https://img.shields.io/badge/Android_tests-219_passing-34D399?style=flat-square" />
+  <img alt="Android tests" src="https://img.shields.io/badge/Android_tests-221_passing-34D399?style=flat-square" />
 </p>
 
 <p align="center">
@@ -104,17 +104,17 @@ Built by **Team NET-PSYCHO** for **Smart India Hackathon 2026 · SIH26168**, bas
 
 ## At a glance
 
-> **Christmas release · 2.4.3** — A one-time animated greeting opens on December 25 in each phone's local time zone. A small countdown stays visible through local December 31. The website follows the visitor's local clock too, so the moment arrives in New Zealand, India, and every other region at the right local time. Navigation and estimator behavior are independent of the seasonal display.
+> **Christmas release · 2.4.4** — A one-time animated greeting opens on December 25 in each phone's local time zone. A small countdown stays visible through local December 31. The website follows the visitor's local clock too, so the moment arrives in New Zealand, India, and every other region at the right local time. Navigation and estimator behavior are independent of the seasonal display. This build also checks the published release manifest when online and requires a newer signed APK when one is available. Older APKs without this checker cannot be remotely changed.
 
 | | Current verified status |
 |---|---|
-| **Release** | NavGhost `2.4.3` · Android `versionCode 44` |
+| **Release** | NavGhost `2.4.4` · Android `versionCode 45` |
 | **Runtime** | Phone GNSS + IMU · on-device · approximately 10 Hz normalized engine stream |
 | **Estimator** | 6-state EKF with stationary constraints and uncertainty propagation |
 | **ML assistant** | 1-layer, 32-unit GRU · 4,257 parameters · OOD gated |
 | **Frozen benchmark** | **3 of 4** locked GNSS-outage windows below 10% drift |
-| **Engineering gate** | **311 Python + 219 Kotlin tests**, Android lint and signed-release build |
-| **Physical smoke test** | The prior 2.4.2 build was checked on vivo V2513 / Android 16. The 2.4.3 seasonal build needs a fresh physical check. |
+| **Engineering gate** | **311 Python + 221 Kotlin tests**, Android lint and signed-release build |
+| **Physical smoke test** | The prior 2.4.2 build was checked on vivo V2513 / Android 16. The 2.4.4 seasonal build needs a fresh physical check. |
 | **Honest boundary** | 120-second frozen result is **11.692%**; repeat moving metro validation is still required |
 
 <p align="center">
@@ -129,7 +129,7 @@ Built by **Team NET-PSYCHO** for **Smart India Hackathon 2026 · SIH26168**, bas
 
 | 90-second overview | Technical deep dive | Reproduce the research | Try the app |
 |:---:|:---:|:---:|:---:|
-| [Judge evidence](SIH26168_JUDGE_EVIDENCE.md) | [System overview](technical-evidence/docs/FINAL_TECHNICAL_OVERVIEW.md) | [Research guide](research/README.md) | [Android download](https://navghost-idr.vercel.app/downloads/NavGhost-Android-v2.4.3.apk) |
+| [Judge evidence](SIH26168_JUDGE_EVIDENCE.md) | [System overview](technical-evidence/docs/FINAL_TECHNICAL_OVERVIEW.md) | [Research guide](research/README.md) | [Android download](https://navghost-idr.vercel.app/downloads/NavGhost-Android-v2.4.4.apk) |
 
 ---
 
@@ -412,11 +412,11 @@ SHA-256  fa2169781f9e499dd87fdd00038a3b4a1326181b31938cec237a7802ae0bb4ec
 
 ### Protected demonstration release
 
-[**Download NavGhost 2.4.3 for Android**](https://navghost-idr.vercel.app/downloads/NavGhost-Android-v2.4.3.apk)
+[**Download NavGhost 2.4.4 for Android**](https://navghost-idr.vercel.app/downloads/NavGhost-Android-v2.4.4.apk)
 
 - Android 8.0 / API 26 or newer
 - Core localization is on-device and does not require an account or cloud inference
-- SHA-256: `c1a697b9133c563a2e7966a2020090082fd3e64f3a1b035d17590409256aed2c`
+- SHA-256: `2fd32abc826a729a7042b4bbb57d736dae0c3932f092930ee0f1fa19572a5077`
 
 ### Controlled-test recovery candidate
 

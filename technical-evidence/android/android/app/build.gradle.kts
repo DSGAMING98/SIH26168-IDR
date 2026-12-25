@@ -67,8 +67,8 @@ android {
         applicationId = "org.sih26168.idrlogger"
         minSdk = 26
         targetSdk = 36
-        versionCode = 44
-        versionName = "2.4.3"
+        versionCode = 45
+        versionName = "2.4.4"
 
         manifestPlaceholders["MAPS_API_KEY"] = mapsApiKey
         manifestPlaceholders["MAPS3D_API_KEY"] = maps3dApiKey
