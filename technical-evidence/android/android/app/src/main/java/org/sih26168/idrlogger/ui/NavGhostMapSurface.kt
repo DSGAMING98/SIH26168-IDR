@@ -61,7 +61,7 @@ class NavGhostMapSurface(
     private val onDestinationSelected: (Double, Double) -> Unit = { _, _ -> },
     private val onStatus: (MapPresentation) -> Unit = {},
 ) : FrameLayout(context) {
-    private enum class RendererPreference { AUTO, GOOGLE_3D, MAPLIBRE_3D, GOOGLE_LEGACY, LOCAL_ENU }
+    private enum class RendererPreference { AUTO, DAYLIGHT_3D, GOOGLE_3D, MAPLIBRE_3D, GOOGLE_LEGACY, LOCAL_ENU }
     private val localView = TrajectoryView(context)
     private val handler = Handler(Looper.getMainLooper())
     private val initialTrue3dState = savedState?.getBundle("true3d")
@@ -102,7 +102,7 @@ class NavGhostMapSurface(
     private var cameraLookAheadM = 0.0
     private val initialMapState = savedState?.getBundle("google") ?: savedState
     private val rendererPolicy = RendererSelectionPolicy(
-        if (google3dView != null) NavGhostRenderer.GOOGLE_3D else NavGhostRenderer.MAPLIBRE_3D,
+        NavGhostRenderer.DAYLIGHT_3D,
     )
     private var rendererPreference = RendererPreference.AUTO
     private var showTrail = true
@@ -121,7 +121,7 @@ class NavGhostMapSurface(
         if (loadPolicy.timedOut(SystemClock.elapsedRealtime())) failMap("MAP TILES UNAVAILABLE • LOCAL NAVIGATION ACTIVE")
     }
     private val true3dTimeout = Runnable {
-        if (renderer == NavGhostRenderer.MAPLIBRE_3D && true3dView?.isReady() != true) fallbackFromTrue3d("MAPLIBRE 3D TILES UNAVAILABLE")
+        if (renderer in setOf(NavGhostRenderer.DAYLIGHT_3D, NavGhostRenderer.MAPLIBRE_3D) && true3dView?.isReady() != true) fallbackFromTrue3d("MAPLIBRE 3D TILES UNAVAILABLE")
     }
     private val google3dTimeout = Runnable {
         val view = google3dView
@@ -151,6 +151,7 @@ class NavGhostMapSurface(
         lastSnapshot = presented
         refreshGoogle3dConnectivity()
         when (renderer) {
+            NavGhostRenderer.DAYLIGHT_3D -> true3dView?.show(presented)
             NavGhostRenderer.GOOGLE_3D -> google3dView?.show(presented)
             NavGhostRenderer.MAPLIBRE_3D -> true3dView?.show(presented)
             NavGhostRenderer.LOCAL_ENU -> localView.show(presented, viewportMode, mapContext = presentation)
@@ -222,7 +223,7 @@ class NavGhostMapSurface(
             google3dView?.recenter()
             return
         }
-        if (renderer == NavGhostRenderer.MAPLIBRE_3D) {
+        if (renderer == NavGhostRenderer.DAYLIGHT_3D || renderer == NavGhostRenderer.MAPLIBRE_3D) {
             true3dView?.recenter()
             return
         }
@@ -233,7 +234,7 @@ class NavGhostMapSurface(
     }
 
     fun toggleOrientation(): Boolean {
-        if (renderer == NavGhostRenderer.GOOGLE_3D || renderer == NavGhostRenderer.MAPLIBRE_3D) return true
+        if (renderer == NavGhostRenderer.GOOGLE_3D || renderer == NavGhostRenderer.DAYLIGHT_3D || renderer == NavGhostRenderer.MAPLIBRE_3D) return true
         cameraPolicy = MapCameraPolicy(headingUp = !cameraPolicy.headingUp)
         publishGoogleStatus()
         show(lastSnapshot)
@@ -241,7 +242,8 @@ class NavGhostMapSurface(
     }
 
     fun cycleMapLayer(): String {
-        rendererPreference = when (ManualRendererCycle.next(renderer, BuildConfig.MAPS3D_CONFIGURED)) {
+        rendererPreference = when (ManualRendererCycle.next(renderer, BuildConfig.MAPS3D_CONFIGURED && google3dCompatible)) {
+            NavGhostRenderer.DAYLIGHT_3D -> RendererPreference.DAYLIGHT_3D
             NavGhostRenderer.GOOGLE_3D -> RendererPreference.GOOGLE_3D
             NavGhostRenderer.MAPLIBRE_3D -> RendererPreference.MAPLIBRE_3D
             NavGhostRenderer.GOOGLE_LEGACY -> RendererPreference.GOOGLE_LEGACY
@@ -249,8 +251,9 @@ class NavGhostMapSurface(
         }
         when (rendererPreference) {
             RendererPreference.AUTO -> restoreAutomatic()
+            RendererPreference.DAYLIGHT_3D -> restoreTrue3d(daylight = true)
             RendererPreference.GOOGLE_3D -> restoreGoogle3d()
-            RendererPreference.MAPLIBRE_3D -> restoreTrue3d()
+            RendererPreference.MAPLIBRE_3D -> restoreTrue3d(daylight = false)
             RendererPreference.GOOGLE_LEGACY -> {
                 renderer = NavGhostRenderer.GOOGLE_LEGACY
                 true3dView?.visibility = View.GONE; google3dView?.visibility = View.GONE
@@ -268,6 +271,7 @@ class NavGhostMapSurface(
 
     fun rendererSelectorLabel(): String = when (rendererPreference) {
         RendererPreference.AUTO -> "AUTO"
+        RendererPreference.DAYLIGHT_3D -> "OSM DAYLIGHT"
         RendererPreference.GOOGLE_3D -> "GOOGLE 3D"
         RendererPreference.MAPLIBRE_3D -> "MAPLIBRE 3D"
         RendererPreference.GOOGLE_LEGACY -> "GOOGLE LEGACY"
@@ -281,12 +285,14 @@ class NavGhostMapSurface(
     }
 
     fun selectRendererPreference(label: String) {
-        rendererPreference = runCatching { RendererPreference.valueOf(label.trim().uppercase().replace(' ', '_')) }
-            .getOrDefault(RendererPreference.AUTO)
+        val normalized = label.trim().uppercase().replace(' ', '_')
+        rendererPreference = if (normalized == "OSM_DAYLIGHT") RendererPreference.DAYLIGHT_3D
+        else runCatching { RendererPreference.valueOf(normalized) }.getOrDefault(RendererPreference.AUTO)
         when (rendererPreference) {
             RendererPreference.AUTO -> restoreAutomatic()
+            RendererPreference.DAYLIGHT_3D -> restoreTrue3d(daylight = true)
             RendererPreference.GOOGLE_3D -> restoreGoogle3d()
-            RendererPreference.MAPLIBRE_3D -> restoreTrue3d()
+            RendererPreference.MAPLIBRE_3D -> restoreTrue3d(daylight = false)
             RendererPreference.GOOGLE_LEGACY -> {
                 renderer = NavGhostRenderer.GOOGLE_LEGACY
                 manualLocal = false; satellite = false; failed = false
@@ -303,6 +309,7 @@ class NavGhostMapSurface(
     fun google3dPerformanceStats(): Google3dPerformanceStats = google3dView?.performanceStats()
         ?: Google3dPerformanceStats(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0L, null, null, null, null)
     fun mapModeLabel(): String = when {
+        renderer == NavGhostRenderer.DAYLIGHT_3D -> "DAYLIGHT_3D"
         renderer == NavGhostRenderer.GOOGLE_3D -> "GOOGLE_3D"
         renderer == NavGhostRenderer.MAPLIBRE_3D -> "MAPLIBRE_3D"
         !useGoogle -> "LOCAL"
@@ -311,12 +318,14 @@ class NavGhostMapSurface(
         else -> "NORTH_UP"
     }
     fun isFollowing(): Boolean = when (renderer) {
+        NavGhostRenderer.DAYLIGHT_3D -> true3dView?.isFollowing() == true
         NavGhostRenderer.GOOGLE_3D -> google3dView?.isFollowing() == true
         NavGhostRenderer.MAPLIBRE_3D -> true3dView?.isFollowing() == true
         else -> cameraPolicy.following
     }
-    fun isCinematic(): Boolean = renderer == NavGhostRenderer.GOOGLE_3D || renderer == NavGhostRenderer.MAPLIBRE_3D || cameraPolicy.headingUp
+    fun isCinematic(): Boolean = renderer == NavGhostRenderer.DAYLIGHT_3D || renderer == NavGhostRenderer.GOOGLE_3D || renderer == NavGhostRenderer.MAPLIBRE_3D || cameraPolicy.headingUp
     fun layerLabel(): String = when (renderer) {
+        NavGhostRenderer.DAYLIGHT_3D -> "OSM DAYLIGHT 3D"
         NavGhostRenderer.GOOGLE_3D -> "GOOGLE 3D"
         NavGhostRenderer.MAPLIBRE_3D -> "MAPLIBRE 3D"
         NavGhostRenderer.GOOGLE_LEGACY -> "GOOGLE LEGACY"
@@ -524,15 +533,17 @@ class NavGhostMapSurface(
     private fun onTrue3dStatus(value: MapPresentation) {
         if (value.availability == MapAvailability.ONLINE_READY) {
             handler.removeCallbacks(true3dTimeout)
-            if (renderer == NavGhostRenderer.MAPLIBRE_3D) restoreTrue3d()
-        } else if (value.availability == MapAvailability.NETWORK_UNAVAILABLE && renderer == NavGhostRenderer.MAPLIBRE_3D) {
+            if (renderer == NavGhostRenderer.DAYLIGHT_3D) restoreTrue3d(daylight = true)
+            else if (renderer == NavGhostRenderer.MAPLIBRE_3D) restoreTrue3d(daylight = false)
+        } else if (value.availability == MapAvailability.NETWORK_UNAVAILABLE && renderer in setOf(NavGhostRenderer.DAYLIGHT_3D, NavGhostRenderer.MAPLIBRE_3D)) {
             fallbackFromTrue3d(value.detailLabel)
-        } else if (renderer == NavGhostRenderer.MAPLIBRE_3D) publish(value)
+        } else if (renderer in setOf(NavGhostRenderer.DAYLIGHT_3D, NavGhostRenderer.MAPLIBRE_3D)) publish(value)
     }
 
-    private fun restoreTrue3d() {
+    private fun restoreTrue3d(daylight: Boolean = rendererPreference != RendererPreference.MAPLIBRE_3D) {
         val view = ensureTrue3d()
-        renderer = NavGhostRenderer.MAPLIBRE_3D
+        renderer = if (daylight) NavGhostRenderer.DAYLIGHT_3D else NavGhostRenderer.MAPLIBRE_3D
+        view.setDaylightMode(daylight)
         useGoogle = false
         google3dView?.visibility = View.GONE
         mapView?.visibility = View.GONE
@@ -560,7 +571,7 @@ class NavGhostMapSurface(
     }
 
     private fun restoreGoogle3d() {
-        if (!BuildConfig.MAPS3D_CONFIGURED) { restoreTrue3d(); return }
+        if (!BuildConfig.MAPS3D_CONFIGURED || !google3dCompatible) { restoreTrue3d(daylight = true); return }
         if (!hasValidatedNetwork()) {
             google3dOfflineFallback = true
             google3dNetworkGate.reset()
@@ -583,8 +594,8 @@ class NavGhostMapSurface(
     private fun restoreAutomatic() {
         manualLocal = false
         when {
+            true3dView?.isReady() == true -> restoreTrue3d(daylight = true)
             google3dView?.isReady() == true -> restoreGoogle3d()
-            true3dView?.isReady() == true -> restoreTrue3d()
             supportsGoogleMap() && mapLoaded -> restoreGoogle()
             else -> showLocal("AUTO • RENDERERS CONNECTING • LOCAL ENU ACTIVE")
         }
@@ -599,7 +610,7 @@ class NavGhostMapSurface(
         fallback.visibility = View.VISIBLE
         publish(MapPresentation(Google3dMapSurface.PROVIDER_ID, MapAvailability.NETWORK_UNAVAILABLE, "GOOGLE 3D UNAVAILABLE", "$detail • MAPLIBRE 3D FALLBACK", Google3dMapSurface.ATTRIBUTION))
         handler.postDelayed(true3dTimeout, TRUE_3D_LOAD_TIMEOUT_MS)
-        if (fallback.isReady()) restoreTrue3d()
+        if (fallback.isReady()) restoreTrue3d(daylight = true)
     }
 
     private fun refreshGoogle3dConnectivity() {

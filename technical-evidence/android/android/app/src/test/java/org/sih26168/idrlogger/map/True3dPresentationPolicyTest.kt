@@ -7,10 +7,11 @@ import org.junit.Test
 
 class True3dPresentationPolicyTest {
     @Test fun manualCycleNeverStopsOnTheAlreadyVisibleRenderer() {
+        assertEquals(NavGhostRenderer.MAPLIBRE_3D, ManualRendererCycle.next(NavGhostRenderer.DAYLIGHT_3D, true))
         assertEquals(NavGhostRenderer.GOOGLE_LEGACY, ManualRendererCycle.next(NavGhostRenderer.MAPLIBRE_3D, true))
         assertEquals(NavGhostRenderer.GOOGLE_3D, ManualRendererCycle.next(NavGhostRenderer.GOOGLE_LEGACY, true))
         assertEquals(NavGhostRenderer.LOCAL_ENU, ManualRendererCycle.next(NavGhostRenderer.GOOGLE_3D, true))
-        assertEquals(NavGhostRenderer.MAPLIBRE_3D, ManualRendererCycle.next(NavGhostRenderer.LOCAL_ENU, true))
+        assertEquals(NavGhostRenderer.DAYLIGHT_3D, ManualRendererCycle.next(NavGhostRenderer.LOCAL_ENU, true))
     }
 
     @Test fun manualCycleSkipsUnconfiguredGoogle3d() {

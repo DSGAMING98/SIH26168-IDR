@@ -119,8 +119,21 @@ class ClassicalEkf {
     }
 
     fun applyStationaryConstraint() {
-        scalarUpdate(SPEED, -x[SPEED], 0.25 * 0.25)
-        if (x[SPEED] < 0.05) x[SPEED] = 0.0
+        require(initialized)
+        // A braking/dwell gate observes the vehicle's dynamics, not its absolute position.
+        // Applying this as a generic scalar Kalman update lets accumulated position-speed
+        // cross-covariance move east/north by hundreds of metres after a long denial.  Preserve
+        // the unobserved pose and make the posterior block diagonal around the now-constrained
+        // speed state.  The remaining position/yaw uncertainty is deliberately not reduced.
+        x[SPEED] = 0.0
+        for (index in 0 until STATE_SIZE) {
+            if (index != SPEED) {
+                covariance[SPEED][index] = 0.0
+                covariance[index][SPEED] = 0.0
+            }
+        }
+        covariance[SPEED][SPEED] = STATIONARY_SPEED_SIGMA_MPS * STATIONARY_SPEED_SIGMA_MPS
+        stabilize()
     }
 
     /**
@@ -243,5 +256,6 @@ class ClassicalEkf {
         private const val ACCEL_BIAS = 4
         private const val GYRO_BIAS = 5
         private const val UNKNOWN_DIRECTION_SPEED_SIGMA_MPS = 5.0
+        private const val STATIONARY_SPEED_SIGMA_MPS = 0.25
     }
 }

@@ -18,6 +18,147 @@ import org.sih26168.idrlogger.model.Vector3
 /** Replays the preserved 2026-10-10 field export when it is present in this workspace. */
 class FieldFailureReplayTest {
     @Test
+    fun october26Export5PreservesBoundedSpeedAndVerifiedReanchor() {
+        val configured = System.getenv("NAVGHOST_OCT26_EXPORT5_CSV")?.takeIf(String::isNotBlank)
+        val csv = configured?.let(::File)
+        assumeTrue("set NAVGHOST_OCT26_EXPORT5_CSV to the preserved Export 5 runtime CSV", csv?.isFile == true)
+
+        val engine = IdrEngine()
+        var previousElapsed = 0.0
+        var previousState: NavigationState? = null
+        var maximumOutageSpeedMps = 0.0
+        var maximumIdrStepM = 0.0
+        var nearZeroSpeedS = 0.0
+        var observedLongOutage = false
+        var firstReturnedFixElapsed: Double? = null
+        var firstActiveElapsed: Double? = null
+        var activeDistanceToFixM: Double? = null
+
+        csv!!.bufferedReader().use { reader ->
+            val names = reader.readLine().split(',')
+            val index = names.withIndex().associate { it.value to it.index }
+            reader.lineSequence().forEach { line ->
+                val fields = line.split(',', limit = names.size)
+                val elapsed = fields.number(index, "elapsed_seconds") ?: return@forEach
+                val sample = fields.toSample(index)
+                val state = engine.process(sample)
+                val dtS = (elapsed - previousElapsed).coerceIn(0.0, 0.3)
+
+                if (elapsed in EXPORT5_OUTAGE_START_S..EXPORT5_FIRST_RETURN_S) {
+                    observedLongOutage = observedLongOutage || state.drDurationSeconds > 400.0
+                    maximumOutageSpeedMps = maxOf(maximumOutageSpeedMps, state.speedMps)
+                    if (state.speedMps <= 0.5) nearZeroSpeedS += dtS
+                    previousState?.takeIf {
+                        it.localizationMode == LocalizationMode.IDR_ACTIVE &&
+                            state.localizationMode == LocalizationMode.IDR_ACTIVE
+                    }?.let { prior ->
+                        maximumIdrStepM = maxOf(
+                            maximumIdrStepM,
+                            hypot(state.eastM - prior.eastM, state.northM - prior.northM),
+                        )
+                    }
+                }
+
+                if (elapsed >= EXPORT5_FIRST_RETURN_S && sample.gnssIsFresh && sample.gnss != null &&
+                    firstReturnedFixElapsed == null
+                ) {
+                    firstReturnedFixElapsed = elapsed
+                }
+                if (firstReturnedFixElapsed != null && firstActiveElapsed == null &&
+                    state.localizationMode == LocalizationMode.GNSS_ACTIVE && sample.gnss != null
+                ) {
+                    firstActiveElapsed = elapsed
+                    val latitude = requireNotNull(state.latitudeDeg)
+                    val longitude = requireNotNull(state.longitudeDeg)
+                    activeDistanceToFixM = approximateDistanceM(
+                        latitude,
+                        longitude,
+                        sample.gnss.latitudeDeg,
+                        sample.gnss.longitudeDeg,
+                    )
+                }
+                previousElapsed = elapsed
+                previousState = state
+            }
+        }
+
+        assertTrue("replay must contain the 450 s physical-GNSS gap", observedLongOutage)
+        assertTrue(
+            "uncorrected speed must remain below the 25 m/s safety boundary: $maximumOutageSpeedMps",
+            maximumOutageSpeedMps < 25.0,
+        )
+        assertTrue("the field stop must produce a sustained near-zero hold: $nearZeroSpeedS s", nearZeroSpeedS > 10.0)
+        assertTrue("ordinary IDR propagation must remain continuous: $maximumIdrStepM m", maximumIdrStepM < 5.0)
+        val returnElapsed = requireNotNull(firstReturnedFixElapsed)
+        val activeElapsed = requireNotNull(firstActiveElapsed)
+        assertTrue("verified GNSS must return to active within 10 s", activeElapsed - returnElapsed < 10.0)
+        assertTrue(
+            "verified reanchor must return near the physical fix: $activeDistanceToFixM m",
+            requireNotNull(activeDistanceToFixM) < 25.0,
+        )
+        println(
+            "EXPORT5_FIELD_REPLAY max_speed_mps=$maximumOutageSpeedMps " +
+                "near_zero_speed_s=$nearZeroSpeedS max_idr_step_m=$maximumIdrStepM " +
+                "recovery_s=${activeElapsed - returnElapsed} active_fix_distance_m=$activeDistanceToFixM",
+        )
+    }
+
+    @Test
+    fun october17MetroReplayBoundsStopCorrectionsAndRecovers() {
+        val configured = System.getenv("NAVGHOST_OCT17_EXPORT4_CSV")?.takeIf(String::isNotBlank)
+        val csv = configured?.let(::File)
+        assumeTrue("set NAVGHOST_OCT17_EXPORT4_CSV to the preserved Export 4 runtime CSV", csv?.isFile == true)
+
+        val engine = IdrEngine()
+        var previous: NavigationState? = null
+        var maximumSpeedMps = 0.0
+        var maximumStepM = 0.0
+        var maximumSpeedCollapseStepM = 0.0
+        var firstActiveAfterLongOutage: NavigationState? = null
+        var observedLongOutage = false
+
+        csv!!.bufferedReader().use { reader ->
+            val names = reader.readLine().split(',')
+            val index = names.withIndex().associate { it.value to it.index }
+            reader.lineSequence().forEach { line ->
+                val fields = line.split(',', limit = names.size)
+                val elapsed = fields.number(index, "elapsed_seconds") ?: return@forEach
+                val state = engine.process(fields.toSample(index))
+                if (elapsed in 138.0..617.0) {
+                    observedLongOutage = observedLongOutage || state.drDurationSeconds > 300.0
+                    maximumSpeedMps = maxOf(maximumSpeedMps, state.speedMps)
+                    previous?.let { prior ->
+                        val step = hypot(state.eastM - prior.eastM, state.northM - prior.northM)
+                        maximumStepM = maxOf(maximumStepM, step)
+                        if (prior.speedMps - state.speedMps >= 2.0) {
+                            maximumSpeedCollapseStepM = maxOf(maximumSpeedCollapseStepM, step)
+                        }
+                    }
+                }
+                if (elapsed > 617.0 && firstActiveAfterLongOutage == null &&
+                    state.localizationMode == LocalizationMode.GNSS_ACTIVE
+                ) {
+                    firstActiveAfterLongOutage = state
+                }
+                previous = state
+            }
+        }
+
+        assertTrue("replay must contain the 480 s denial", observedLongOutage)
+        assertTrue("uncorrected metro speed must remain below 25 m/s: $maximumSpeedMps", maximumSpeedMps < 25.0)
+        assertTrue(
+            "a confirmed speed collapse must not teleport position: $maximumSpeedCollapseStepM m",
+            maximumSpeedCollapseStepM < 10.0,
+        )
+        assertTrue("verified GNSS must return to active", firstActiveAfterLongOutage != null)
+        println(
+            "OCT17_FIELD_REPLAY max_speed_mps=$maximumSpeedMps max_step_m=$maximumStepM " +
+                "max_speed_collapse_step_m=$maximumSpeedCollapseStepM " +
+                "recovery_uncertainty_m=${firstActiveAfterLongOutage?.horizontalUncertaintyM}",
+        )
+    }
+
+    @Test
     fun undergroundJourneyCannotRepeatRunawaySpeedAndVerifiedGnssReanchors() {
         val csv = File("../../results/field_failure_20261010/raw/session1/runtime_10hz.csv")
         assumeTrue("preserved field export is not installed", csv.isFile)
@@ -155,4 +296,19 @@ class FieldFailureReplayTest {
 
     private fun List<String>.boolean(index: Map<String, Int>, name: String): Boolean =
         text(index, name)?.equals("true", ignoreCase = true) == true
+
+    private fun approximateDistanceM(
+        latitudeA: Double,
+        longitudeA: Double,
+        latitudeB: Double,
+        longitudeB: Double,
+    ): Double = hypot(
+        (longitudeA - longitudeB) * 111_320.0 * kotlin.math.cos(Math.toRadians((latitudeA + latitudeB) / 2.0)),
+        (latitudeA - latitudeB) * 110_540.0,
+    )
+
+    companion object {
+        private const val EXPORT5_OUTAGE_START_S = 38.2
+        private const val EXPORT5_FIRST_RETURN_S = 486.7
+    }
 }

@@ -56,7 +56,6 @@ class GnssFreshnessTracker(
     fun accept(fix: PhysicalGnssFix, callbackNowNs: Long): GnssStatus {
         physicalCallbackCount += 1L
         lastPhysicalCallbackReceivedNs = callbackNowNs
-        lastPhysicalTimestampNs = fix.monotonicTimestampNs
         if (!isValid(fix) || fix.monotonicTimestampNs > callbackNowNs) {
             lastInvalidTimestampNs = callbackNowNs
             return GnssStatus.INVALID
@@ -68,6 +67,10 @@ class GnssFreshnessTracker(
         if (latest != null && fix.monotonicTimestampNs <= latest!!.monotonicTimestampNs) {
             return GnssStatus.STALE
         }
+        // This timestamp identifies the accepted runtime solution, not merely the most recent
+        // callback.  Updating it for an invalid/older callback can make IdrEngine consume the
+        // retained valid coordinates a second time under a false identity.
+        lastPhysicalTimestampNs = fix.monotonicTimestampNs
         val callbackAge = (callbackNowNs - fix.monotonicTimestampNs) / 1_000_000_000.0
         latest = fix
         return if (callbackAge <= freshAgeSeconds) {
@@ -95,6 +98,11 @@ class GnssFreshnessTracker(
             false,
             null,
         )
+        // A callback can arrive between the service's sample timestamp capture and this read.
+        // Never attach a future fix to an earlier normalized sensor sample.
+        if (fix.monotonicTimestampNs > nowNs) {
+            return GnssRuntimeState(GnssStatus.STALE, null, false, null)
+        }
         val age = max(0.0, (nowNs - fix.monotonicTimestampNs) / 1_000_000_000.0)
         val fresh = latestFresh?.monotonicTimestampNs == fix.monotonicTimestampNs && age <= freshAgeSeconds
         return GnssRuntimeState(
@@ -114,7 +122,9 @@ class GnssFreshnessTracker(
     @Synchronized
     fun diagnostics(nowNs: Long, simulatedBlackout: Boolean): GnssDiagnosticsSnapshot {
         val lastCallback = lastPhysicalCallbackReceivedNs
-        val physicalAgeSeconds = latest?.let { max(0.0, (nowNs - it.monotonicTimestampNs) / 1_000_000_000.0) }
+        val physicalAgeSeconds = latest?.takeIf { it.monotonicTimestampNs <= nowNs }?.let {
+            (nowNs - it.monotonicTimestampNs) / 1_000_000_000.0
+        }
         val physicalState = when {
             latest == null -> PhysicalGnssState.NONE
             physicalAgeSeconds != null && physicalAgeSeconds <= freshAgeSeconds -> PhysicalGnssState.FRESH

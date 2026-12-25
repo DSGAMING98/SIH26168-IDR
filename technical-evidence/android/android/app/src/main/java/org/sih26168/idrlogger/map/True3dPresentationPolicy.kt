@@ -4,7 +4,7 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
-enum class NavGhostRenderer { GOOGLE_3D, MAPLIBRE_3D, GOOGLE_LEGACY, LOCAL_ENU }
+enum class NavGhostRenderer { DAYLIGHT_3D, GOOGLE_3D, MAPLIBRE_3D, GOOGLE_LEGACY, LOCAL_ENU }
 
 /**
  * Keeps the Maps 3D SurfaceView off device families where field testing proved that its
@@ -34,11 +34,12 @@ class RendererSelectionPolicy(initial: NavGhostRenderer = NavGhostRenderer.GOOGL
 
 /** Visible manual cycle: every tap selects a different renderer, never an invisible AUTO step. */
 object ManualRendererCycle {
-    fun next(active: NavGhostRenderer, maps3dConfigured: Boolean): NavGhostRenderer = when (active) {
+    fun next(active: NavGhostRenderer, maps3dAvailable: Boolean): NavGhostRenderer = when (active) {
+        NavGhostRenderer.DAYLIGHT_3D -> NavGhostRenderer.MAPLIBRE_3D
         NavGhostRenderer.MAPLIBRE_3D -> NavGhostRenderer.GOOGLE_LEGACY
-        NavGhostRenderer.GOOGLE_LEGACY -> if (maps3dConfigured) NavGhostRenderer.GOOGLE_3D else NavGhostRenderer.LOCAL_ENU
+        NavGhostRenderer.GOOGLE_LEGACY -> if (maps3dAvailable) NavGhostRenderer.GOOGLE_3D else NavGhostRenderer.LOCAL_ENU
         NavGhostRenderer.GOOGLE_3D -> NavGhostRenderer.LOCAL_ENU
-        NavGhostRenderer.LOCAL_ENU -> NavGhostRenderer.MAPLIBRE_3D
+        NavGhostRenderer.LOCAL_ENU -> NavGhostRenderer.DAYLIGHT_3D
     }
 }
 

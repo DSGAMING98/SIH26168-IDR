@@ -6,9 +6,14 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.SystemClock
+import android.view.Gravity
+import android.view.View
 import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
 import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
@@ -24,6 +29,7 @@ import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory
 import org.maplibre.android.style.layers.SymbolLayer
+import org.maplibre.android.style.light.Position
 import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.geojson.Feature
 import org.maplibre.geojson.FeatureCollection
@@ -35,6 +41,7 @@ import org.sih26168.idrlogger.engine.LocalizationMode
 import org.sih26168.idrlogger.engine.NavigationSnapshot
 import org.sih26168.idrlogger.engine.TrajectoryPoint
 import org.sih26168.idrlogger.map.EngineMarkerPolicy
+import org.sih26168.idrlogger.map.DaylightCycle
 import org.sih26168.idrlogger.map.MapAvailability
 import org.sih26168.idrlogger.map.MapCoordinateProjector
 import org.sih26168.idrlogger.map.MapPresentation
@@ -42,7 +49,11 @@ import org.sih26168.idrlogger.map.MapStateStyle
 import org.sih26168.idrlogger.map.True3dCameraPolicy
 import org.sih26168.idrlogger.map.True3dUncertaintyPolicy
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Locale
 
 /**
  * True vector 3D presentation surface. OpenFreeMap supplies visual context only; the marker,
@@ -62,6 +73,20 @@ class True3dMapSurface(
     private var ready = false
     private var failed = false
     private var resumed = false
+    private var daylightMode = false
+    private var daylightLatitude = 12.9716
+    private var daylightLongitude = 77.5946
+    private val atmosphere = View(context).apply { isClickable = false; isFocusable = false; visibility = View.GONE }
+    private val daylightLabel = TextView(context)
+    private val daylightPanel = LinearLayout(context)
+    private val daylightClockTick = object : Runnable {
+        override fun run() {
+            if (daylightMode && resumed) {
+                applyDaylightLighting()
+                postDelayed(this, DAYLIGHT_REFRESH_MS)
+            }
+        }
+    }
     private var presentation = MapPresentation(PROVIDER_ID, MapAvailability.INITIALIZING, "TRUE 3D CONNECTING", "VECTOR BUILDINGS LOADING", ATTRIBUTION)
 
     init {
@@ -69,6 +94,8 @@ class True3dMapSurface(
         MapLibre.getInstance(context.applicationContext)
         mapView = MapView(context)
         addView(mapView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        addView(atmosphere, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        installDaylightIndicator()
         mapView.onCreate(savedState)
         mapView.getMapAsync(::configureMap)
     }
@@ -83,6 +110,10 @@ class True3dMapSurface(
             clearLivePosition(activeStyle)
             return
         }
+        val lightingRegionChanged = abs(daylightLatitude - latitude) > 0.05 || abs(daylightLongitude - longitude) > 0.05
+        daylightLatitude = latitude
+        daylightLongitude = longitude
+        if (daylightMode && lightingRegionChanged) applyDaylightLighting()
         val point = Point.fromLngLat(longitude, latitude)
         val markerFeature = Feature.fromGeometry(point).apply {
             addStringProperty("icon", markerImage(snapshot.state.localizationMode))
@@ -105,15 +136,40 @@ class True3dMapSurface(
     }
 
     fun recenter() { cameraPolicy.recenter(); show(lastSnapshot) }
+    fun setDaylightMode(enabled: Boolean) {
+        val modeChanged = daylightMode != enabled
+        daylightMode = enabled
+        daylightPanel.visibility = if (enabled) View.VISIBLE else View.GONE
+        atmosphere.visibility = if (enabled) View.VISIBLE else View.GONE
+        removeCallbacks(daylightClockTick)
+        if (enabled) {
+            applyDaylightLighting()
+            if (resumed) scheduleDaylightClock()
+        } else restoreNeutralLighting()
+        if (modeChanged) {
+            publish(presentation.copy(
+                primaryLabel = if (enabled) "OSM DAYLIGHT 3D READY" else "TRUE 3D READY",
+                detailLabel = if (enabled) "OPENSTREETMAP BUILDINGS • LIVE LOCAL TIME" else "OPEN VECTOR BUILDINGS • NAVGHOST ESTIMATE",
+            ))
+        }
+    }
     fun isFollowing(): Boolean = cameraPolicy.following
     fun isReady(): Boolean = ready && !failed
     fun status(): MapPresentation = presentation
 
     fun onStart() = mapView.onStart()
-    fun onResume() { resumed = true; mapView.onResume(); show(lastSnapshot) }
-    fun onPause() { resumed = false; mapView.onPause() }
+    fun onResume() {
+        resumed = true
+        mapView.onResume()
+        if (daylightMode) {
+            applyDaylightLighting()
+            scheduleDaylightClock()
+        }
+        show(lastSnapshot)
+    }
+    fun onPause() { resumed = false; removeCallbacks(daylightClockTick); mapView.onPause() }
     fun onStop() = mapView.onStop()
-    fun onDestroy() = mapView.onDestroy()
+    fun onDestroy() { removeCallbacks(daylightClockTick); mapView.onDestroy() }
     fun onLowMemory() = mapView.onLowMemory()
     fun onSaveInstanceState(outState: Bundle) = mapView.onSaveInstanceState(outState)
 
@@ -152,6 +208,7 @@ class True3dMapSurface(
                     style = loadedStyle
                     ready = true
                     publish(MapPresentation(PROVIDER_ID, MapAvailability.ONLINE_READY, "TRUE 3D READY", "OPEN VECTOR BUILDINGS • NAVGHOST ESTIMATE", ATTRIBUTION))
+                    if (daylightMode) applyDaylightLighting()
                     show(lastSnapshot)
                 }
                 .onFailure { fail("TRUE 3D STYLE UNAVAILABLE") }
@@ -161,15 +218,22 @@ class True3dMapSurface(
     private fun installStyle(value: Style) {
         val extrusion = FillExtrusionLayer(BUILDING_LAYER, OPEN_MAP_SOURCE)
             .withSourceLayer(BUILDING_SOURCE_LAYER)
-            .withFilter(Expression.all(Expression.has("render_height"), Expression.has("render_min_height")))
             .withProperties(
                 PropertyFactory.fillExtrusionColor("#C7D2DF"),
-                PropertyFactory.fillExtrusionHeight(Expression.get("render_height")),
-                PropertyFactory.fillExtrusionBase(Expression.get("render_min_height")),
+                PropertyFactory.fillExtrusionHeight(Expression.coalesce(
+                    Expression.get("render_height"),
+                    Expression.get("height"),
+                    Expression.literal(DEFAULT_BUILDING_HEIGHT_M),
+                )),
+                PropertyFactory.fillExtrusionBase(Expression.coalesce(
+                    Expression.get("render_min_height"),
+                    Expression.get("min_height"),
+                    Expression.literal(0.0),
+                )),
                 PropertyFactory.fillExtrusionOpacity(0.88f),
                 PropertyFactory.fillExtrusionVerticalGradient(true),
             )
-        extrusion.minZoom = 14.5f
+        extrusion.minZoom = 14.0f
         val firstLabel = value.layers.firstOrNull { it is SymbolLayer }?.id
         if (firstLabel == null) value.addLayer(extrusion) else value.addLayerBelow(extrusion, firstLabel)
 
@@ -200,6 +264,79 @@ class True3dMapSurface(
             PropertyFactory.iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP),
         ))
     }
+
+    private fun installDaylightIndicator() {
+        val density = resources.displayMetrics.density
+        daylightPanel.orientation = LinearLayout.VERTICAL
+        daylightPanel.setPadding((14 * density).toInt(), (8 * density).toInt(), (14 * density).toInt(), (8 * density).toInt())
+        daylightPanel.background = GradientDrawable().apply {
+            cornerRadius = 22 * density
+            setColor(0xE6111E2B.toInt())
+            setStroke((1 * density).toInt().coerceAtLeast(1), 0x556CE7D2)
+        }
+        daylightPanel.visibility = View.GONE
+        daylightLabel.setTextColor(Color.WHITE)
+        daylightLabel.textSize = 11.5f
+        daylightLabel.gravity = Gravity.CENTER
+        daylightLabel.isClickable = false
+        daylightLabel.isFocusable = false
+        daylightPanel.addView(daylightLabel, LinearLayout.LayoutParams((132 * density).toInt(), (34 * density).toInt()))
+        addView(daylightPanel, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START).apply {
+            topMargin = (52 * density).toInt()
+            leftMargin = (12 * density).toInt()
+        })
+    }
+
+    private fun applyDaylightLighting() {
+        val activeStyle = style ?: return
+        val calendar = Calendar.getInstance()
+        val daylightMinute = currentMinuteOfDay()
+        val lighting = DaylightCycle.lighting(
+            daylightLatitude, daylightLongitude, calendar.get(Calendar.DAY_OF_YEAR), daylightMinute,
+            calendar.timeZone.getOffset(calendar.timeInMillis) / 60_000,
+        )
+        runCatching {
+            activeStyle.light?.apply {
+                setAnchor("map")
+                setPosition(Position(1.5f, lighting.azimuthDeg.toFloat(), lighting.mapLibrePolarDeg))
+                setColor(lighting.lightColor)
+                setIntensity(lighting.intensity)
+            }
+            activeStyle.getLayerAs<FillExtrusionLayer>(BUILDING_LAYER)?.setProperties(
+                PropertyFactory.fillExtrusionColor(lighting.buildingColor),
+            )
+        }
+        atmosphere.setBackgroundColor((lighting.atmosphereAlpha shl 24) or (lighting.atmosphereColor and 0x00FFFFFF))
+        daylightLabel.text = "☀  ${formatTime(daylightMinute)}  •  ${lighting.periodLabel}"
+    }
+
+    private fun scheduleDaylightClock() {
+        removeCallbacks(daylightClockTick)
+        val untilNextMinute = DAYLIGHT_REFRESH_MS - (System.currentTimeMillis() % DAYLIGHT_REFRESH_MS)
+        postDelayed(daylightClockTick, untilNextMinute.coerceAtLeast(250L))
+    }
+
+    private fun restoreNeutralLighting() {
+        val activeStyle = style ?: return
+        atmosphere.setBackgroundColor(Color.TRANSPARENT)
+        runCatching {
+            activeStyle.light?.setColor("#FFFFFF")
+            activeStyle.light?.setIntensity(0.5f)
+            activeStyle.getLayerAs<FillExtrusionLayer>(BUILDING_LAYER)?.setProperties(
+                PropertyFactory.fillExtrusionColor("#C7D2DF"),
+            )
+        }
+    }
+
+    private fun formatTime(minute: Int): String {
+        val calendar = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, minute / 60)
+            set(Calendar.MINUTE, minute % 60)
+        }
+        return SimpleDateFormat("h:mm a", Locale.getDefault()).format(calendar.time)
+    }
+
+    private fun currentMinuteOfDay(): Int = Calendar.getInstance().let { it.get(Calendar.HOUR_OF_DAY) * 60 + it.get(Calendar.MINUTE) }
 
     private fun addHistoryLayer(style: Style, layerId: String, sourceId: String, color: String) {
         style.addLayer(LineLayer(layerId, sourceId).withProperties(
@@ -281,7 +418,12 @@ class True3dMapSurface(
         publish(MapPresentation(PROVIDER_ID, MapAvailability.NETWORK_UNAVAILABLE, "TRUE 3D UNAVAILABLE", detail, ATTRIBUTION))
     }
 
-    private fun publish(value: MapPresentation) { presentation = value; onStatus(value) }
+    private fun publish(value: MapPresentation) {
+        if (value != presentation) {
+            presentation = value
+            onStatus(value)
+        }
+    }
     private fun updateCameraInsets(w: Int, h: Int) {
         // Keep the engine position above the bottom telemetry panel without pushing it below
         // an oversized top inset.  Insets alter only the optical centre, never coordinates.
@@ -313,5 +455,7 @@ class True3dMapSurface(
         private const val HISTORY_IDR_LAYER = "navghost-history-idr-layer"
         private const val HISTORY_RECOVERY_LAYER = "navghost-history-recovery-layer"
         private const val CAMERA_DURATION_MS = 140
+        private const val DAYLIGHT_REFRESH_MS = 60_000L
+        private const val DEFAULT_BUILDING_HEIGHT_M = 12.0
     }
 }

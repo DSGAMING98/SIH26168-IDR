@@ -9,6 +9,24 @@ import org.sih26168.idrlogger.model.GnssStatus
 
 class IdrEngineTest {
     @Test
+    fun stationaryConstraintCannotInventAPositionObservation() {
+        val ekf = ClassicalEkf()
+        ekf.initialize(speedMps = 18.0, yawRad = Math.toRadians(35.0), positionSigmaM = 5.0)
+        repeat(600) { ekf.predict(0.1, measuredForwardAccelerationMps2 = 0.2, measuredYawRateRadps = 0.01) }
+        val eastBefore = ekf.eastM
+        val northBefore = ekf.northM
+        val yawBefore = ekf.yawRad
+
+        ekf.applyStationaryConstraint()
+
+        assertEquals(eastBefore, ekf.eastM, 0.0)
+        assertEquals(northBefore, ekf.northM, 0.0)
+        assertEquals(yawBefore, ekf.yawRad, 0.0)
+        assertEquals(0.0, ekf.speedMps, 0.0)
+        assertTrue(ekf.isFinite())
+    }
+
+    @Test
     fun invalidOrLowQualityGnssSpeedCannotPoisonInitialization() {
         val invalidEngine = IdrEngine()
         val invalidSample = EngineTestFixtures.sample(0, 1_000_000_000L, gnssEastM = 0.0).let {

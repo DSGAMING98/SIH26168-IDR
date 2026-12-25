@@ -220,6 +220,7 @@ class MainActivity : Activity() {
             }
         }
         setContentView(buildUi(savedInstanceState))
+        if (savedInstanceState == null) window.decorView.post { HolidayMoment.showIfChristmas(this) }
         productSettingsRepository.load { loaded -> runOnUiThread {
             productSettings = loaded
             if (::liveTrajectory.isInitialized) {
@@ -292,6 +293,7 @@ class MainActivity : Activity() {
             view.setPadding(insets.systemWindowInsetLeft + dp(8), insets.systemWindowInsetTop + dp(4), insets.systemWindowInsetRight + dp(8), insets.systemWindowInsetBottom + dp(4)); insets
         }
         root.addView(buildHeader())
+        root.addView(HolidayMoment.countdownBanner(this))
         val container = FrameLayout(this)
         liveScreen = buildLiveScreen(savedInstanceState?.getBundle("google_map"))
         turnByTurnNavigation = TurnByTurnNavigationView(
@@ -705,6 +707,7 @@ class MainActivity : Activity() {
         mapPresentation = liveTrajectory.status()
         liveMessage.text = nav.message
         mapContextHud.text = when (liveTrajectory.layerLabel()) {
+            "OSM DAYLIGHT 3D" -> "OSM DAYLIGHT 3D"
             "GOOGLE 3D" -> "3D HYBRID"
             "MAPLIBRE 3D" -> "MAPLIBRE 3D"
             "GOOGLE LEGACY" -> "GOOGLE MAP"
@@ -893,7 +896,7 @@ class MainActivity : Activity() {
             ?.let { ((SystemClock.elapsedRealtimeNanos() - it).coerceAtLeast(0L)) / 1e6 }
         diagnostics["PERFORMANCE"]?.text = "Engine average ${String.format(Locale.US, "%.3f ms/sample", nav.engineAverageMs)} • P95 ${String.format(Locale.US, "%.3f ms/sample", nav.engineP95Ms)}\nENGINE AGE ${formatAgeMs(engineAgeMs)} • GNSS AGE ${statusAge(state.gnssAgeSeconds)}\nSNAPSHOT AGE ${formatAgeMs(mapPerf.offeredSnapshotAgeMs)} • RENDER AGE ${formatAgeMs(mapPerf.renderedSnapshotAgeMs)}\nCAMERA DELTA ${mapPerf.cameraToEstimatorDistanceM?.let { String.format(Locale.US, "%.1f m", it) } ?: "N/A"}\nESTIMATOR ${String.format(Locale.US, "%.1f Hz", r.normalizedHz)} • RENDER ${String.format(Locale.US, "%.1f Hz", mapPerf.renderedSnapshotHz)} • FOLLOW ${String.format(Locale.US, "%.1f Hz", mapPerf.cameraCommandHz)}\nFrozen GRU 4,257 parameters"
         if (::rendererSelectorButton.isInitialized) rendererSelectorButton.text = "RENDERER • ${liveTrajectory.rendererSelectorLabel()}"
-        diagnostics["MAP"]?.text = "Provider ${mapPresentation.providerId}\nStatus ${mapPresentation.availability}\n${mapPresentation.detailLabel}\nRenderer ${liveTrajectory.layerLabel()} • selector ${liveTrajectory.rendererSelectorLabel()}\nAUTO order Google 3D → MapLibre 3D → Google legacy → Local ENU\nMode ${liveTrajectory.mapModeLabel()} • Follow ${liveTrajectory.isFollowing()}\nGoogle location/blue dot DISABLED\nMarker source NavGhost engine only"
+        diagnostics["MAP"]?.text = "Provider ${mapPresentation.providerId}\nStatus ${mapPresentation.availability}\n${mapPresentation.detailLabel}\nRenderer ${liveTrajectory.layerLabel()} • selector ${liveTrajectory.rendererSelectorLabel()}\nAUTO starts Daylight 3D; Google 3D appears only on compatible devices\nMode ${liveTrajectory.mapModeLabel()} • Follow ${liveTrajectory.isFollowing()}\nGoogle location/blue dot DISABLED\nMarker source NavGhost engine only"
         diagnostics["SYSTEM"]?.text = "NavGhost v${BuildConfig.VERSION_NAME}\nBattery ${h.batteryPercent?.let { String.format(Locale.US, "%.0f%%", it) } ?: "N/A"}\nBattery temperature ${h.batteryTemperatureC?.let { String.format(Locale.US, "%.1f °C", it) } ?: "N/A"}\nThermal state ${h.thermalStatus ?: "N/A"}\nForeground service ${h.foregroundServiceActive}\nLogger errors ${h.loggerErrorCount}\nLogger ${if (state.recording) "ACTIVE" else "IDLE"} • Engine ${if (nav.sequenceId >= 0) "ACTIVE" else "WAITING"} • UI ACTIVE"
         updateStateChip(nav.localizationMode, false)
     }

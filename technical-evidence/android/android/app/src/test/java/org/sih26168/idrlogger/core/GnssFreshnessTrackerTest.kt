@@ -173,4 +173,26 @@ class GnssFreshnessTrackerTest {
         assertEquals(GnssStatus.STALE, tracker.accept(fix(2_000_000_000L), 2_100_000_000L))
         assertEquals(GnssStatus.STALE, tracker.accept(fix(1_900_000_000L), 2_200_000_000L))
     }
+
+    @Test
+    fun rejectedCallbackCannotRelabelAcceptedRuntimeFix() {
+        val tracker = GnssFreshnessTracker()
+        tracker.accept(fix(2_000_000_000L), 2_000_000_000L)
+        assertEquals(GnssStatus.INVALID, tracker.accept(fix(3_000_000_000L, 100.0), 3_000_000_000L))
+
+        val diagnostics = tracker.diagnostics(3_100_000_000L, false)
+        assertEquals(2_000_000_000L, diagnostics.lastPhysicalGnssTimestampNs)
+        assertEquals(12.9716, tracker.runtimeState(3_100_000_000L, false).runtimeFix!!.latitudeDeg, 1e-9)
+    }
+
+    @Test
+    fun fixNewerThanSnapshotIsNotExposedToRuntime() {
+        val tracker = GnssFreshnessTracker()
+        tracker.accept(fix(2_000_000_000L), 2_000_000_000L)
+
+        val state = tracker.runtimeState(1_900_000_000L, false)
+        assertEquals(GnssStatus.STALE, state.status)
+        assertFalse(state.isFresh)
+        assertNull(state.runtimeFix)
+    }
 }
