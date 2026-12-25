@@ -2,6 +2,7 @@ package org.sih26168.idrlogger.ui
 
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertEquals
 import org.junit.Test
 import java.time.Instant
 import java.util.Calendar
@@ -27,5 +28,13 @@ class HolidayScheduleTest {
         assertTrue(HolidaySchedule.isCountdownWeek(local("America/New_York", instant)))
         val india = local("Asia/Kolkata", instant)
         assertTrue(HolidaySchedule.nextNewYear(india).timeInMillis > india.timeInMillis)
+    }
+
+    @Test fun launchSceneChangesAtLocalMidnight() {
+        val instant = "2026-12-31T12:00:00Z"
+        assertEquals(HolidaySchedule.Scene.NEW_YEAR, HolidaySchedule.scene(local("Pacific/Auckland", instant)))
+        assertEquals(HolidaySchedule.Scene.NEW_YEAR_EVE, HolidaySchedule.scene(local("Asia/Kolkata", instant)))
+        assertEquals(HolidaySchedule.Scene.NEW_YEAR_EVE, HolidaySchedule.scene(local("America/New_York", instant)))
+        assertEquals(null, HolidaySchedule.scene(local("Asia/Kolkata", "2027-01-02T00:00:00Z")))
     }
 }

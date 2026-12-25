@@ -221,7 +221,7 @@ class MainActivity : Activity() {
             }
         }
         setContentView(buildUi(savedInstanceState))
-        if (savedInstanceState == null) window.decorView.post { HolidayMoment.showIfChristmas(this) }
+        if (savedInstanceState == null) window.decorView.post { HolidayMoment.showOnLaunch(this) }
         updateGate = UpdateGate(this).also { it.check() }
         productSettingsRepository.load { loaded -> runOnUiThread {
             productSettings = loaded
@@ -262,7 +262,7 @@ class MainActivity : Activity() {
         if (bound) unbindService(connection); bound = false; service = null; super.onStop()
     }
 
-    override fun onDestroy() { updateGate?.close(); demoController.close(); turnByTurnNavigation.onDestroy(); liveTrajectory.onDestroy(); super.onDestroy() }
+    override fun onDestroy() { HolidayMoment.dismissFor(this); updateGate?.close(); demoController.close(); turnByTurnNavigation.onDestroy(); liveTrajectory.onDestroy(); super.onDestroy() }
 
     override fun onLowMemory() { super.onLowMemory(); liveTrajectory.onLowMemory(); turnByTurnNavigation.onLowMemory() }
 
@@ -295,7 +295,6 @@ class MainActivity : Activity() {
             view.setPadding(insets.systemWindowInsetLeft + dp(8), insets.systemWindowInsetTop + dp(4), insets.systemWindowInsetRight + dp(8), insets.systemWindowInsetBottom + dp(4)); insets
         }
         root.addView(buildHeader())
-        root.addView(HolidayMoment.countdownBanner(this))
         val container = FrameLayout(this)
         liveScreen = buildLiveScreen(savedInstanceState?.getBundle("google_map"))
         turnByTurnNavigation = TurnByTurnNavigationView(
