@@ -415,6 +415,8 @@ SHA-256  fa2169781f9e499dd87fdd00038a3b4a1326181b31938cec237a7802ae0bb4ec
 [**Download NavGhost 2.4.4 for Android**](https://navghost-idr.vercel.app/downloads/NavGhost-Android-v2.4.4.apk)
 
 - Android 8.0 / API 26 or newer
+- If you already have a signed NavGhost 2.x release, install this APK over it to keep local data. The 2.0.0, 2.2.5, 2.4.0, 2.4.2, and 2.4.4 release APKs have the same package name and signing certificate.
+- Older debug-signed builds use a different certificate. If Android reports a signature conflict, export any sessions you need before uninstalling that debug build, then install this release.
 - Core localization is on-device and does not require an account or cloud inference
 - SHA-256: `2fd32abc826a729a7042b4bbb57d736dae0c3932f092930ee0f1fa19572a5077`
 
